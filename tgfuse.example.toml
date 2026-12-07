@@ -1,0 +1,50 @@
+# tgfuse configuration example.
+# Copy this file to tgfuse.toml, fill in your values, and chmod 600 it
+# (it contains secrets). The loader rejects any key not listed here; all
+# other speed and tuning values are internal defaults, overridable for tests and
+# benchmarks with hidden TGFUSE_* environment variables.
+
+# Your Telegram API id from https://my.telegram.org (integer).
+api_id = 0
+
+# Your Telegram API hash.
+api_hash = ""
+
+# The private channel where file segments are stored.
+# Usually a negative id, e.g. -1001234567890.
+channel_id = 0
+
+# Local directory for the disk block cache.
+cache_dir = "/var/cache/tgfuse"
+
+# Optional speed cap in MiB/s per bot, applied to upload and download each.
+# 3 bots at 10 = up to 30 MiB/s each way. 0 or absent = unlimited.
+# max_speed = 10
+
+# Optional cap on the disk cache in GiB. 0 or absent = automatic (10% of free
+# space).
+# cache_max_gb = 5
+
+# Optional: hours a cached block is kept after it was stored.
+# Default 6. Set 0 to never expire.
+# cache_max_age_hours = 6
+
+# Optional: encrypt files stored from now on (AES-256). 64 hex characters, e.g.
+# from `openssl rand -hex 32`. Keep a copy: lose it and the files encrypted with
+# it cannot be read. Files stored earlier stay readable as they are.
+# encryption_key = ""
+
+# Optional: where `tgfuse serve` (read-only WebDAV, e.g. for OpenList) listens.
+# Defaults: 127.0.0.1 and 8384, this machine only. The host must be an IP
+# address. Any host that is not loopback (0.0.0.0, a LAN address) requires
+# serve_user and serve_password (at least 12 characters). The login is sent
+# unencrypted over HTTP: use it on a trusted network or behind a TLS proxy.
+# serve_host = "127.0.0.1"
+# serve_port = 8384
+# serve_user = "me"
+# serve_password = "a-long-random-password"
+
+# Bot tokens from @BotFather. List them all in one array
+# (or use one [[bots]] block per token). More bots = more throughput.
+[[bots]]
+token = ["", "", ""]
