@@ -51,16 +51,13 @@ func runServe(cmd *cobra.Command, cfgPath string) error {
 		return err
 	}
 	defer db.Close()
-	// Shares the cache folder with a mount, so only one of them at a time.
+	// Serve and mount are one process each, so only one of them at a time.
 	unlock, err := fsops.LockMount(dbPath)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	ca, err := cache.Open(cache.Options{Dir: cfg.CacheDir, DiskBytes: int64(cfg.CacheMaxGB * (1 << 30))})
-	if err != nil {
-		return fmt.Errorf("cache dir: %w", err)
-	}
+	ca := cache.OpenMem(config.DefaultMemCache) // RAM only: serve never touches cache_dir
 	p, closePool, err := openPool(ctx, cfg, speed)
 	if err != nil {
 		return err
@@ -72,7 +69,7 @@ func runServe(cmd *cobra.Command, cfgPath string) error {
 	fctx, cancelFetch := context.WithCancel(context.Background())
 	defer cancelFetch()
 	src := reader.New(fctx, p, ca, speed.CacheBlock)
-	src.RAMin, src.RAMax, src.Slack, src.PinBytes = speed.ReadAheadMin, speed.ReadAheadMax, speed.ReadAheadMin, speed.HeadTailPin
+	src.RAMin, src.RAMax, src.Slack = speed.ReadAheadMin, min(speed.ReadAheadMax, config.DefaultMemCache/4), speed.ReadAheadMin // window must fit in RAM
 	src.SetKey(cfg.EncKey)
 
 	// Like a mount, serve is the one process that removes the Telegram messages

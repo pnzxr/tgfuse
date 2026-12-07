@@ -166,7 +166,7 @@ func (s *Source) pinRefs(f *File) []blockRef {
 // playing without touching the network. Calling it for a file already warmed
 // by this process does nothing.
 func (s *Source) Warm(f *File) {
-	if len(f.Segs) == 0 || f.Size == 0 {
+	if !s.cache.HasDisk() || len(f.Segs) == 0 || f.Size == 0 { // pins live on disk
 		return
 	}
 	key := f.Segs[0].MessageID

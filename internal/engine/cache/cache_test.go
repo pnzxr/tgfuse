@@ -465,3 +465,24 @@ func TestDiskExpireRemovesOnlyOldBlocks(t *testing.T) {
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+func TestOpenMemNeverTouchesDisk(t *testing.T) {
+	c := OpenMem(1 << 20)
+	k := Key{Chan: 1, Seg: 2, Block: 3}
+	c.Put(k, []byte("abc"))
+	c.PutPrefetch(Key{Chan: 1, Seg: 2, Block: 4}, []byte("de"))
+	if c.PutPinned(Key{Chan: 1, Seg: 2, Block: 5}, []byte("f")) || c.HasDisk() || c.Dir() != "" {
+		t.Fatal("memory-only cache must have no disk and pin nothing")
+	}
+	if b, ok := c.Get(k, 3); !ok || string(b) != "abc" {
+		t.Fatalf("Get = %q, %v", b, ok)
+	}
+	if _, ok := c.Get(Key{Block: 9}, 1); ok || c.Stats().Misses != 1 {
+		t.Fatal("miss not counted")
+	}
+	c.DropSegment(1, 2)
+	c.Expire(0)
+	if c.Has(k, 3) {
+		t.Fatal("DropSegment left the block")
+	}
+}

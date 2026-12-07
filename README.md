@@ -128,7 +128,7 @@ rm /mnt/tg/old.mkv
 
 ## Serving over WebDAV
 
-`tgfuse serve` lets a program that cannot use the FUSE mount (OpenList, a media server) read the library over WebDAV. It is read-only (`GET`, `HEAD`, `OPTIONS`, `PROPFIND`), lists from the database, and reads files through the same cache and read-ahead as the mount. Only one of `serve` and `mount` can run at a time.
+`tgfuse serve` lets a program that cannot use the FUSE mount (OpenList, a media server) read the library over WebDAV. It is read-only (`GET`, `HEAD`, `OPTIONS`, `PROPFIND`), lists from the database, and reads files through read-ahead and a RAM-only cache (256 MiB; it never uses `cache_dir`, so nothing is kept after it stops). Only one of `serve` and `mount` can run at a time.
 
 - By default it listens on `127.0.0.1:8384`: this machine only, and requests must name a loopback host.
 - `serve_host` can be any IP address you give it, for example the Docker bridge address so a container can reach it (`docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' <container>`). A host that is not loopback requires `serve_user` and `serve_password` (12+ characters). The login travels unencrypted over HTTP: use it only on a trusted network, or behind a TLS proxy that sends `Host: 127.0.0.1:<port>` upstream if the server itself stays on loopback.
@@ -152,6 +152,7 @@ Without a key, files are stored in Telegram as they are: anyone who can read the
 - The disk cache is limited by `cache_max_gb`, or 10% of the drive's free space when it is not set. The least recently used blocks go first.
 - Blocks expire `cache_max_age_hours` (default 6) after they were stored, counted from when they were stored, not last used. `0` turns that off.
 - The staging folder is not part of the cache limit.
+- `tgfuse serve` does not use any of this: it keeps blocks in RAM only (256 MiB), with no disk cache, no pinned head and tail, and a smaller read-ahead (64 MiB). `cache_max_gb` and `cache_max_age_hours` apply to `mount` only.
 - A mount normally sits near 400 MB of RAM while streaming: the memory cache plus read-ahead buffers.
 
 ## Good to know
