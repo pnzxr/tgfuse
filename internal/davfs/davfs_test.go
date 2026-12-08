@@ -143,7 +143,7 @@ func TestListingNeverReadsTelegram(t *testing.T) {
 
 func TestGuard(t *testing.T) {
 	srv, _, _ := rig(t)
-	for _, m := range []string{"PUT", "DELETE", "MKCOL", "COPY", "LOCK", "UNLOCK", "PROPPATCH", "POST", "PATCH"} {
+	for _, m := range []string{"PUT", "COPY", "LOCK", "UNLOCK", "PROPPATCH", "POST", "PATCH"} {
 		if c := do(t, m, srv.URL+"/movie.mkv", map[string]string{"Destination": srv.URL + "/x", "Depth": "0"}, "").StatusCode; c != http.StatusMethodNotAllowed {
 			t.Errorf("%s: status %d, want 405", m, c)
 		}
@@ -296,5 +296,55 @@ func TestMove(t *testing.T) {
 	}
 	if c := do(t, "GET", srv.URL+"/renamed.mkv.bak", nil, "").StatusCode; c != http.StatusOK {
 		t.Errorf("file lost after refused move: status %d", c)
+	}
+}
+
+func TestMkcolAndDelete(t *testing.T) {
+	srv, _, _ := rig(t)
+	if c := do(t, "MKCOL", srv.URL+"/a/", nil, "").StatusCode; c != http.StatusCreated {
+		t.Fatalf("MKCOL: status %d, want 201", c)
+	}
+	if c := do(t, "MKCOL", srv.URL+"/a/", nil, "").StatusCode; c < 400 {
+		t.Errorf("MKCOL on an existing name: status %d, must be refused", c)
+	}
+	if c := do(t, "MKCOL", srv.URL+"/x/y/", nil, "").StatusCode; c != http.StatusConflict {
+		t.Errorf("MKCOL with a missing parent: status %d, want 409", c)
+	}
+	dst := map[string]string{"Destination": srv.URL + "/a/movie.mkv"}
+	if c := do(t, "MOVE", srv.URL+"/movie.mkv", dst, "").StatusCode; c != http.StatusCreated {
+		t.Fatalf("move into the new folder: status %d", c)
+	}
+	// A folder with something in it is not deleted.
+	if c := do(t, "DELETE", srv.URL+"/a/", nil, "").StatusCode; c < 400 {
+		t.Errorf("DELETE of a non-empty folder: status %d, must be refused", c)
+	}
+	if c := do(t, "DELETE", srv.URL+"/a/movie.mkv", nil, "").StatusCode; c != http.StatusNoContent {
+		t.Fatalf("DELETE file: status %d, want 204", c)
+	}
+	if c := do(t, "GET", srv.URL+"/a/movie.mkv", nil, "").StatusCode; c != http.StatusNotFound {
+		t.Errorf("deleted file: status %d, want 404", c)
+	}
+	if c := do(t, "DELETE", srv.URL+"/a/", nil, "").StatusCode; c != http.StatusNoContent {
+		t.Errorf("DELETE of an empty folder: status %d, want 204", c)
+	}
+	if c := do(t, "DELETE", srv.URL+"/a/", nil, "").StatusCode; c != http.StatusNotFound {
+		t.Errorf("DELETE of a missing folder: status %d, want 404", c)
+	}
+}
+
+// A MOVE with Overwrite: T makes webdav call RemoveAll on the destination; the
+// destination must survive.
+func TestMoveNeverDeletesDestination(t *testing.T) {
+	srv, _, _ := rig(t)
+	do(t, "MKCOL", srv.URL+"/a/", nil, "")
+	c := do(t, "MOVE", srv.URL+"/movie.mkv", map[string]string{"Destination": srv.URL + "/a", "Overwrite": "T"}, "").StatusCode
+	if c < 400 {
+		t.Errorf("move onto an existing folder: status %d, must be refused", c)
+	}
+	if c := do(t, "GET", srv.URL+"/movie.mkv", nil, "").StatusCode; c != http.StatusOK {
+		t.Errorf("source lost: status %d", c)
+	}
+	if c := do(t, "PROPFIND", srv.URL+"/a/", map[string]string{"Depth": "0"}, "").StatusCode; c != http.StatusMultiStatus {
+		t.Errorf("destination folder lost: status %d", c)
 	}
 }

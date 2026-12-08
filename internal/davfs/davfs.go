@@ -1,4 +1,4 @@
-// Package davfs serves the stored files over WebDAV (read-only except MOVE, rename and move), for clients
+// Package davfs serves the stored files over WebDAV (no uploads: reads, rename and move, new folders, delete), for clients
 // such as OpenList that cannot use the FUSE mount. Names come from SQLite
 // only; file bytes come through the same reader as the mount.
 package davfs
@@ -26,7 +26,7 @@ import (
 	"github.com/pnzxr/tgfuse/internal/meta"
 )
 
-// FS is a webdav.FileSystem over the metadata database: reads, and Rename only.
+// FS is a webdav.FileSystem over the metadata database: reads, rename, new folders and delete.
 type FS struct {
 	DB        *meta.DB
 	Src       *reader.Source
@@ -57,8 +57,32 @@ func (f *FS) resolve(ctx context.Context, name string) (meta.Inode, error) {
 	return cur, nil
 }
 
-func (f *FS) Mkdir(context.Context, string, os.FileMode) error { return fs.ErrPermission }
-func (f *FS) RemoveAll(context.Context, string) error          { return fs.ErrPermission }
+// Mkdir makes a folder, database only (the mount's mkdir).
+func (f *FS) Mkdir(ctx context.Context, name string, _ os.FileMode) error {
+	name = path.Clean("/" + name)
+	parent, err := f.resolve(ctx, path.Dir(name))
+	if err != nil {
+		return err
+	}
+	_, err = f.DB.CreateDir(ctx, parent.ID, path.Base(name))
+	return err
+}
+
+// RemoveAll deletes one file or one empty folder, like `tgfuse rm`: it leaves
+// the listing at once and the Telegram messages are removed in the background.
+// It only works for a DELETE request: webdav also calls it before a MOVE with
+// Overwrite: T, and a move must never delete what it lands on.
+func (f *FS) RemoveAll(ctx context.Context, name string) error {
+	if del, _ := ctx.Value(deleting{}).(bool); !del {
+		return fs.ErrPermission
+	}
+	ino, err := f.resolve(ctx, name)
+	if err != nil {
+		return err
+	}
+	_, err = f.DB.Remove(ctx, ino.ID)
+	return err
+}
 
 // Rename moves a file or folder, database only (the mount's rename). It never
 // replaces: webdav only asks for a replace after RemoveAll, which is refused.
@@ -238,11 +262,14 @@ type Access struct {
 	User, Password string // both empty = no login
 }
 
+// deleting marks the context of a DELETE request.
+type deleting struct{}
+
 // readsBytes marks a request context whose handler will read file contents.
 type readsBytes struct{}
 
-// Handler is the WebDAV server behind Guard. Only GET, HEAD, OPTIONS, PROPFIND
-// and MOVE get through, so nothing can be created, changed, locked or deleted.
+// Handler is the WebDAV server behind Guard. Only GET, HEAD, OPTIONS, PROPFIND,
+// MOVE, MKCOL and DELETE get through: no file can be uploaded, changed or locked.
 func Handler(f *FS, a Access) http.Handler {
 	return Guard(&webdav.Handler{FileSystem: f, LockSystem: webdav.NewMemLS()}, a)
 }
@@ -258,7 +285,7 @@ var failDelay = time.Second
 // away at once, so a flood cannot pile up goroutines and connections.
 const maxFailQueue = 8
 
-// Guard lets a request through only if it is a read or a MOVE and, on a loopback
+// Guard lets a request through only if it is a read, MOVE, MKCOL or DELETE and, on a loopback
 // server, comes from this machine and was addressed to a loopback name (that
 // stops DNS rebinding, where a web page makes the browser reach the server
 // under another name). With a login set, every request needs it.
@@ -299,7 +326,7 @@ func Guard(next http.Handler, a Access) http.Handler {
 			}
 		}
 		switch r.Method {
-		case http.MethodGet, http.MethodHead, http.MethodOptions, "MOVE":
+		case http.MethodGet, http.MethodHead, http.MethodOptions, "MOVE", "MKCOL", http.MethodDelete:
 		case "PROPFIND":
 			// The default depth is infinity, a walk of the whole library.
 			if d := r.Header.Get("Depth"); d != "0" && d != "1" {
@@ -307,12 +334,13 @@ func Guard(next http.Handler, a Access) http.Handler {
 				return
 			}
 		default:
-			w.Header().Set("Allow", "OPTIONS, GET, HEAD, PROPFIND, MOVE")
-			http.Error(w, "read-only", http.StatusMethodNotAllowed)
+			w.Header().Set("Allow", "OPTIONS, GET, HEAD, PROPFIND, MOVE, MKCOL, DELETE")
+			http.Error(w, "method not supported", http.StatusMethodNotAllowed)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-		r = r.WithContext(context.WithValue(r.Context(), readsBytes{}, r.Method == http.MethodGet))
+		ctx := context.WithValue(r.Context(), readsBytes{}, r.Method == http.MethodGet)
+		r = r.WithContext(context.WithValue(ctx, deleting{}, r.Method == http.MethodDelete))
 		next.ServeHTTP(w, r)
 	})
 }

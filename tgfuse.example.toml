@@ -34,7 +34,7 @@ cache_dir = "/var/cache/tgfuse"
 # it cannot be read. Files stored earlier stay readable as they are.
 # encryption_key = ""
 
-# Optional: where `tgfuse serve` (WebDAV: read, rename, move, e.g. for OpenList) listens.
+# Optional: where `tgfuse serve` (WebDAV: no upload, e.g. for OpenList) listens.
 # Defaults: 127.0.0.1 and 8384, this machine only. The host must be an IP
 # address. Any host that is not loopback (0.0.0.0, a LAN address) requires
 # serve_user and serve_password (at least 12 characters). The login is sent
