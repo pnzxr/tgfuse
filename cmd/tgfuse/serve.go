@@ -25,7 +25,7 @@ import (
 func newServeCmd(cfgPath *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "serve",
-		Short: "Serve the stored files read-only over WebDAV (serve_host/serve_port in the config; for OpenList etc.)",
+		Short: "Serve the stored files over WebDAV (read, rename, move) (serve_host/serve_port in the config; for OpenList etc.)",
 		Args:  cobra.NoArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return runServe(cmd, *cfgPath) },
 	}
@@ -129,7 +129,7 @@ func runServe(cmd *cobra.Command, cfgPath string) error {
 	if !cfg.ServeLoopback() {
 		where = "network: the login travels unencrypted, use it only on a trusted network or behind a TLS proxy"
 	}
-	fmt.Printf("serving read-only WebDAV on http://%s/ (%s); Ctrl-C to stop\n", ln.Addr(), where)
+	fmt.Printf("serving WebDAV (read, rename, move) on http://%s/ (%s); Ctrl-C to stop\n", ln.Addr(), where)
 	err = srv.Serve(ln)
 	cancelFetch()
 	bg.Wait()

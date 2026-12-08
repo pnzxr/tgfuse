@@ -143,7 +143,7 @@ func TestListingNeverReadsTelegram(t *testing.T) {
 
 func TestGuard(t *testing.T) {
 	srv, _, _ := rig(t)
-	for _, m := range []string{"PUT", "DELETE", "MKCOL", "MOVE", "COPY", "LOCK", "UNLOCK", "PROPPATCH", "POST", "PATCH"} {
+	for _, m := range []string{"PUT", "DELETE", "MKCOL", "COPY", "LOCK", "UNLOCK", "PROPPATCH", "POST", "PATCH"} {
 		if c := do(t, m, srv.URL+"/movie.mkv", map[string]string{"Destination": srv.URL + "/x", "Depth": "0"}, "").StatusCode; c != http.StatusMethodNotAllowed {
 			t.Errorf("%s: status %d, want 405", m, c)
 		}
@@ -262,5 +262,39 @@ func TestEncryptedFiles(t *testing.T) {
 		if resp.StatusCode == 200 || len(body) > 200 {
 			t.Fatalf("%s: GET gave status %d and %d bytes", name, resp.StatusCode, len(body))
 		}
+	}
+}
+
+func TestMove(t *testing.T) {
+	srv, data, _ := rig(t)
+	mv := func(from, to string, hdr map[string]string) int {
+		h := map[string]string{"Destination": srv.URL + to}
+		for k, v := range hdr {
+			h[k] = v
+		}
+		return do(t, "MOVE", srv.URL+from, h, "").StatusCode
+	}
+	if c := mv("/movie.mkv", "/renamed.mkv", nil); c != http.StatusCreated {
+		t.Fatalf("rename: status %d, want 201", c)
+	}
+	if c := do(t, "GET", srv.URL+"/movie.mkv", nil, "").StatusCode; c != http.StatusNotFound {
+		t.Errorf("old name: status %d, want 404", c)
+	}
+	resp := do(t, "GET", srv.URL+"/renamed.mkv", nil, "")
+	if got, _ := io.ReadAll(resp.Body); !bytes.Equal(got, data) {
+		t.Error("renamed file content differs")
+	}
+	// Into a folder that does not exist: refused. Over an existing name, with or without Overwrite: refused.
+	if c := mv("/renamed.mkv", "/nodir/x.mkv", nil); c < 400 { // webdav answers 403 for any Rename error
+		t.Errorf("missing folder: status %d, must be refused", c)
+	}
+	if c := mv("/renamed.mkv", "/renamed.mkv.bak", map[string]string{"Overwrite": "F"}); c != http.StatusCreated {
+		t.Fatalf("second rename: status %d", c)
+	}
+	if c := mv("/renamed.mkv.bak", "/", map[string]string{"Overwrite": "T"}); c == http.StatusCreated || c == http.StatusNoContent {
+		t.Errorf("move onto the root: status %d, must be refused", c)
+	}
+	if c := do(t, "GET", srv.URL+"/renamed.mkv.bak", nil, "").StatusCode; c != http.StatusOK {
+		t.Errorf("file lost after refused move: status %d", c)
 	}
 }

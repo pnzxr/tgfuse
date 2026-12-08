@@ -1,4 +1,4 @@
-// Package davfs serves the stored files over read-only WebDAV, for clients
+// Package davfs serves the stored files over WebDAV (read-only except MOVE, rename and move), for clients
 // such as OpenList that cannot use the FUSE mount. Names come from SQLite
 // only; file bytes come through the same reader as the mount.
 package davfs
@@ -26,7 +26,7 @@ import (
 	"github.com/pnzxr/tgfuse/internal/meta"
 )
 
-// FS is a read-only webdav.FileSystem over the metadata database.
+// FS is a webdav.FileSystem over the metadata database: reads, and Rename only.
 type FS struct {
 	DB        *meta.DB
 	Src       *reader.Source
@@ -59,7 +59,21 @@ func (f *FS) resolve(ctx context.Context, name string) (meta.Inode, error) {
 
 func (f *FS) Mkdir(context.Context, string, os.FileMode) error { return fs.ErrPermission }
 func (f *FS) RemoveAll(context.Context, string) error          { return fs.ErrPermission }
-func (f *FS) Rename(context.Context, string, string) error     { return fs.ErrPermission }
+
+// Rename moves a file or folder, database only (the mount's rename). It never
+// replaces: webdav only asks for a replace after RemoveAll, which is refused.
+func (f *FS) Rename(ctx context.Context, oldName, newName string) error {
+	src, err := f.resolve(ctx, oldName)
+	if err != nil {
+		return err
+	}
+	newName = path.Clean("/" + newName)
+	parent, err := f.resolve(ctx, path.Dir(newName))
+	if err != nil {
+		return err
+	}
+	return f.DB.Rename(ctx, src.ID, parent.ID, path.Base(newName))
+}
 
 func (f *FS) Stat(ctx context.Context, name string) (os.FileInfo, error) {
 	ino, err := f.resolve(ctx, name)
@@ -227,8 +241,8 @@ type Access struct {
 // readsBytes marks a request context whose handler will read file contents.
 type readsBytes struct{}
 
-// Handler is the WebDAV server behind Guard. Only GET, HEAD, OPTIONS and
-// PROPFIND get through, so nothing can be created, changed, locked or deleted.
+// Handler is the WebDAV server behind Guard. Only GET, HEAD, OPTIONS, PROPFIND
+// and MOVE get through, so nothing can be created, changed, locked or deleted.
 func Handler(f *FS, a Access) http.Handler {
 	return Guard(&webdav.Handler{FileSystem: f, LockSystem: webdav.NewMemLS()}, a)
 }
@@ -244,7 +258,7 @@ var failDelay = time.Second
 // away at once, so a flood cannot pile up goroutines and connections.
 const maxFailQueue = 8
 
-// Guard lets a request through only if it is read-only and, on a loopback
+// Guard lets a request through only if it is a read or a MOVE and, on a loopback
 // server, comes from this machine and was addressed to a loopback name (that
 // stops DNS rebinding, where a web page makes the browser reach the server
 // under another name). With a login set, every request needs it.
@@ -285,7 +299,7 @@ func Guard(next http.Handler, a Access) http.Handler {
 			}
 		}
 		switch r.Method {
-		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		case http.MethodGet, http.MethodHead, http.MethodOptions, "MOVE":
 		case "PROPFIND":
 			// The default depth is infinity, a walk of the whole library.
 			if d := r.Header.Get("Depth"); d != "0" && d != "1" {
@@ -293,7 +307,7 @@ func Guard(next http.Handler, a Access) http.Handler {
 				return
 			}
 		default:
-			w.Header().Set("Allow", "OPTIONS, GET, HEAD, PROPFIND")
+			w.Header().Set("Allow", "OPTIONS, GET, HEAD, PROPFIND, MOVE")
 			http.Error(w, "read-only", http.StatusMethodNotAllowed)
 			return
 		}
