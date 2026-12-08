@@ -78,7 +78,7 @@ Available Commands:
   serve       Serve the stored files over WebDAV (read, rename, move, new folders, delete; no upload) (serve_host/serve_port in the config; for OpenList etc.)
   stats       Show a running mount's cache hits and misses, hedged reads and per-bot speed
   umount      Unmount a folder mounted by `tgfuse mount`
-  upload      Upload a file (resumable, segments spread over all bots)
+  upload      Upload a file or a whole folder (resumable, segments spread over all bots)
 
 Flags:
   -c, --config string   path to the TOML config file (default "tgfuse.toml")
@@ -91,7 +91,7 @@ Use "tgfuse [command] --help" for more information about a command.
 
 ```
 tgfuse bots test                              # log in every bot, upload/read back/delete a test segment
-tgfuse upload   <local file> <remote path>    # resumable, segments spread over all bots
+tgfuse upload   <local file or folder> <remote path>    # resumable, segments spread over all bots; a folder uploads 4 files at once (-j N, 1-32)
 tgfuse download <remote path> <local file>    # resumes a partial file, verifies SHA-256
 tgfuse mount    <folder> [-o opts]            # opts: allow_other, uid=N, gid=N, ro (comma separated or repeated)
 tgfuse umount   <folder>
@@ -126,10 +126,21 @@ rm /mnt/tg/old.mkv
 - Not supported: symlinks, hard links, device nodes, extended attributes. `-o ro` makes the whole mount read-only.
 - You can still use `tgfuse upload` while a mount is running; the file appears about 2 seconds after it finishes.
 
+## Uploading a folder
+
+`tgfuse upload ~/Movies /Movies` stores every file under `~/Movies` as `/Movies/...`, keeping the sub-folders (empty ones too). Use `/` as the remote path to put the folder's contents in the root.
+
+- It uploads 4 files at once by default; a finished file frees its place for the next one, so 10 files run as 4, then keep 4 busy until the last ones finish. `-j 8` changes the number (1 to 32). Every file still spreads its segments over all bots, so more files at once helps mostly when you have several bots.
+- A file already stored under that name is skipped, so you can run the same command again after an interruption (Ctrl-C, network failure) and it continues. Half-uploaded files resume where they stopped.
+- One failing file does not stop the others: the failures are listed at the end and the exit code is non-zero.
+- Symlinks and other non-regular files are skipped and named in the output.
+- The progress line counts the whole folder.
+
 ## Serving over WebDAV
 
-`tgfuse serve` lets a program that cannot use the FUSE mount (OpenList, a media server) read the library over WebDAV. It reads (`GET`, `HEAD`, `OPTIONS`, `PROPFIND`) , renames or moves files and folders (`MOVE`, database only, never replaces an existing name), makes folders (`MKCOL`) and deletes one file or one empty folder (`DELETE`, like `tgfuse rm`: it leaves the listing at once and the Telegram messages are removed in the background, so it cannot be undone). Upload (`PUT`) is not supported. It lists from the database, and reads files through read-ahead and a RAM-only cache (256 MiB; it never uses `cache_dir`, so nothing is kept after it stops). Only one of `serve` and `mount` can run at a time.
+`tgfuse serve` lets a program that cannot use the FUSE mount (OpenList, a media server) read the library over WebDAV. It reads (`GET`, `HEAD`, `OPTIONS`, `PROPFIND`), renames or moves files and folders (`MOVE`, database only, never replaces an existing name), makes folders (`MKCOL`) and deletes one file or one empty folder (`DELETE`, like `tgfuse rm`: it leaves the listing at once and the Telegram messages are removed in the background, so it cannot be undone). Upload (`PUT`) is not supported. It lists from the database, and reads files through read-ahead and a RAM-only cache (256 MiB; it never uses `cache_dir`, so nothing is kept after it stops). Only one of `serve` and `mount` can run at a time.
 
+- Opening a folder address in a browser (for example `http://127.0.0.1:8384/`) shows a plain listing of its files and sub-folders; a file address downloads the file. Same login and access rules as everything else.
 - By default it listens on `127.0.0.1:8384`: this machine only, and requests must name a loopback host.
 - `serve_host` can be any IP address you give it, for example the Docker bridge address so a container can reach it (`docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' <container>`). A host that is not loopback requires `serve_user` and `serve_password` (12+ characters). The login travels unencrypted over HTTP: use it only on a trusted network, or behind a TLS proxy that sends `Host: 127.0.0.1:<port>` upstream if the server itself stays on loopback.
 - Failed logins are limited to about one per second, at most 8 waiting; open connections are capped at 128.

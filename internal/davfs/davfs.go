@@ -271,7 +271,7 @@ type readsBytes struct{}
 // Handler is the WebDAV server behind Guard. Only GET, HEAD, OPTIONS, PROPFIND,
 // MOVE, MKCOL and DELETE get through: no file can be uploaded, changed or locked.
 func Handler(f *FS, a Access) http.Handler {
-	return Guard(&webdav.Handler{FileSystem: f, LockSystem: webdav.NewMemLS()}, a)
+	return Guard(listing(f, &webdav.Handler{FileSystem: f, LockSystem: webdav.NewMemLS()}), a)
 }
 
 // maxBody caps a request body; a PROPFIND is a few hundred bytes.

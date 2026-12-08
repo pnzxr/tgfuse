@@ -348,3 +348,29 @@ func TestMoveNeverDeletesDestination(t *testing.T) {
 		t.Errorf("destination folder lost: status %d", c)
 	}
 }
+
+func TestBrowserListing(t *testing.T) {
+	srv, _, _ := rig(t)
+	do(t, "MKCOL", srv.URL+"/%3Cb%3Ex%20%23y/", nil, "") // a folder named "<b>x #y"
+	get := func(p string) (int, string, string) {
+		resp := do(t, "GET", srv.URL+p, nil, "")
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, resp.Header.Get("Content-Type"), string(b)
+	}
+	c, ct, body := get("/")
+	if c != http.StatusOK || !strings.HasPrefix(ct, "text/html") || !strings.Contains(body, `href="/movie.mkv"`) {
+		t.Fatalf("GET /: %d %q\n%s", c, ct, body)
+	}
+	if strings.Contains(body, "<b>x") || !strings.Contains(body, "&lt;b&gt;x #y/") || !strings.Contains(body, `href="/%3Cb%3Ex%20%23y/"`) {
+		t.Errorf("folder name not escaped:\n%s", body)
+	}
+	if c, _, body := get("/%3Cb%3Ex%20%23y/"); c != http.StatusOK || !strings.Contains(body, `href="/"`) {
+		t.Errorf("sub folder: %d\n%s", c, body)
+	}
+	if c, _, _ := get("/missing/"); c != http.StatusNotFound {
+		t.Errorf("missing: %d", c)
+	}
+	if c, ct, _ := get("/movie.mkv"); c != http.StatusOK || strings.HasPrefix(ct, "text/html") {
+		t.Errorf("a file must still download: %d %q", c, ct)
+	}
+}
