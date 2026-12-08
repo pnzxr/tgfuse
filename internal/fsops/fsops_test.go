@@ -344,3 +344,31 @@ func TestPurgeAndSweepDropCachedBlocksOfDeletedFiles(t *testing.T) {
 		t.Fatal("sweep dropped a live file's pin")
 	}
 }
+
+func TestRemoveAllDeletesATreeAndQueuesItsMessages(t *testing.T) {
+	r := newRig(t)
+	r.upload(t, "s/a/one", 2*segSize+1) // 3 segments
+	r.upload(t, "s/a/b/two", 10)        // 1
+	r.upload(t, "s/three", segSize)     // 1
+	r.upload(t, "keep", 10)
+	isDir, files, size, err := TreeInfo(bg, r.db, "s")
+	if err != nil || !isDir || files != 3 || size != 2*segSize+1+10+segSize {
+		t.Fatalf("TreeInfo: %v %d %d %v", isDir, files, size, err)
+	}
+	n, err := RemoveAll(bg, r.db, "s")
+	if err != nil || n != 5 {
+		t.Fatalf("queued %d: %v", n, err)
+	}
+	if r.exists("s") || r.exists("s/a/one") || !r.exists("keep") {
+		t.Fatal("wrong files left")
+	}
+	if ts, _ := r.db.Tombstones(bg, 100); len(ts) != 5 {
+		t.Fatalf("%d tombstones", len(ts))
+	}
+	if _, err := RemoveAll(bg, r.db, "/"); err == nil {
+		t.Fatal("the root must not be deletable")
+	}
+	if _, err := RemoveAll(bg, r.db, "s"); !errors.Is(err, meta.ErrNotFound) {
+		t.Fatalf("missing: %v", err)
+	}
+}

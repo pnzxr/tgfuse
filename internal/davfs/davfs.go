@@ -68,8 +68,9 @@ func (f *FS) Mkdir(ctx context.Context, name string, _ os.FileMode) error {
 	return err
 }
 
-// RemoveAll deletes one file or one empty folder, like `tgfuse rm`: it leaves
-// the listing at once and the Telegram messages are removed in the background.
+// RemoveAll deletes a file or a folder with everything in it, like
+// `tgfuse rm -r`: it leaves the listing at once and the Telegram messages are
+// removed in the background.
 // It only works for a DELETE request: webdav also calls it before a MOVE with
 // Overwrite: T, and a move must never delete what it lands on.
 func (f *FS) RemoveAll(ctx context.Context, name string) error {
@@ -80,7 +81,11 @@ func (f *FS) RemoveAll(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.DB.Remove(ctx, ino.ID)
+	if ino.IsDir {
+		_, err = f.DB.RemoveTree(ctx, ino.ID)
+	} else {
+		_, err = f.DB.Remove(ctx, ino.ID)
+	}
 	return err
 }
 

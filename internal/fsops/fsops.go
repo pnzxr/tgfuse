@@ -113,3 +113,36 @@ func Remove(ctx context.Context, db *meta.DB, remote string) (int, error) {
 	}
 	return k, nil
 }
+
+// TreeInfo says what Remove-ing remote with RemoveAll would delete: whether it
+// is a directory, and how many files and bytes are in it (a file counts as one).
+func TreeInfo(ctx context.Context, db *meta.DB, remote string) (isDir bool, files int, bytes int64, err error) {
+	parts, err := split(remote)
+	if err != nil {
+		return false, 0, 0, err
+	}
+	n, err := resolve(ctx, db, parts)
+	if err != nil {
+		return false, 0, 0, fmt.Errorf("%s: %w", remote, err)
+	}
+	files, bytes, err = db.TreeInfo(ctx, n.ID)
+	return n.IsDir, files, bytes, err
+}
+
+// RemoveAll is Remove for a directory with things in it: it deletes everything
+// under it too, in one step. It returns how many Telegram messages were queued.
+func RemoveAll(ctx context.Context, db *meta.DB, remote string) (int, error) {
+	parts, err := split(remote)
+	if err != nil {
+		return 0, err
+	}
+	n, err := resolve(ctx, db, parts)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", remote, err)
+	}
+	k, err := db.RemoveTree(ctx, n.ID)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", remote, err)
+	}
+	return k, nil
+}

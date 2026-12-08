@@ -1,15 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/pnzxr/tgfuse/internal/config"
 	"github.com/pnzxr/tgfuse/internal/fsops"
 	"github.com/pnzxr/tgfuse/internal/meta"
+	"github.com/pnzxr/tgfuse/internal/progress"
 )
 
 func newMkdirCmd() *cobra.Command {
@@ -45,9 +48,10 @@ func newMvCmd() *cobra.Command {
 }
 
 func newRmCmd(cfgPath *string) *cobra.Command {
-	return &cobra.Command{
-		Use:   "rm <remote path>",
-		Short: "Delete a file (or empty directory); its Telegram messages are removed in the background",
+	var recursive, yes bool
+	cmd := &cobra.Command{
+		Use:   "rm [-r] <remote path>",
+		Short: "Delete a file or an empty directory (-r: a directory with everything in it); Telegram messages are removed in the background",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signalContext(cmd)
@@ -62,9 +66,31 @@ func newRmCmd(cfgPath *string) *cobra.Command {
 			}
 			defer db.Close()
 			// The file is gone from the database, and so from any mount, from here on.
-			n, err := fsops.Remove(ctx, db, args[0])
-			if err != nil {
-				return err
+			var n int
+			if recursive {
+				isDir, files, size, err := fsops.TreeInfo(ctx, db, args[0])
+				if err != nil {
+					return err
+				}
+				if isDir && !yes {
+					fmt.Printf("%s: %d file(s), %s. Deleting them cannot be undone. Continue? [y/N] ", args[0], files, progress.Bytes(size))
+					line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+					if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+						return errors.New("aborted, nothing deleted")
+					}
+				}
+				n, err = fsops.RemoveAll(ctx, db, args[0])
+				if err != nil {
+					return err
+				}
+			} else {
+				n, err = fsops.Remove(ctx, db, args[0])
+				if errors.Is(err, meta.ErrNotEmpty) {
+					err = fmt.Errorf("%w (use -r to delete it with everything inside)", err)
+				}
+				if err != nil {
+					return err
+				}
 			}
 			fmt.Printf("removed %s (%d message(s) queued for deletion)\n", args[0], n)
 
@@ -101,4 +127,7 @@ func newRmCmd(cfgPath *string) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVarP(&recursive, "recursive", "r", false, "delete a directory together with everything inside it")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "with -r: do not ask for confirmation")
+	return cmd
 }

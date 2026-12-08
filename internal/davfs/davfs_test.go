@@ -314,10 +314,6 @@ func TestMkcolAndDelete(t *testing.T) {
 	if c := do(t, "MOVE", srv.URL+"/movie.mkv", dst, "").StatusCode; c != http.StatusCreated {
 		t.Fatalf("move into the new folder: status %d", c)
 	}
-	// A folder with something in it is not deleted.
-	if c := do(t, "DELETE", srv.URL+"/a/", nil, "").StatusCode; c < 400 {
-		t.Errorf("DELETE of a non-empty folder: status %d, must be refused", c)
-	}
 	if c := do(t, "DELETE", srv.URL+"/a/movie.mkv", nil, "").StatusCode; c != http.StatusNoContent {
 		t.Fatalf("DELETE file: status %d, want 204", c)
 	}
@@ -326,6 +322,9 @@ func TestMkcolAndDelete(t *testing.T) {
 	}
 	if c := do(t, "DELETE", srv.URL+"/a/", nil, "").StatusCode; c != http.StatusNoContent {
 		t.Errorf("DELETE of an empty folder: status %d, want 204", c)
+	}
+	if c := do(t, "DELETE", srv.URL+"/", nil, "").StatusCode; c < 400 {
+		t.Errorf("DELETE of the root: status %d, must be refused", c)
 	}
 	if c := do(t, "DELETE", srv.URL+"/a/", nil, "").StatusCode; c != http.StatusNotFound {
 		t.Errorf("DELETE of a missing folder: status %d, want 404", c)
@@ -372,5 +371,20 @@ func TestBrowserListing(t *testing.T) {
 	}
 	if c, ct, _ := get("/movie.mkv"); c != http.StatusOK || strings.HasPrefix(ct, "text/html") {
 		t.Errorf("a file must still download: %d %q", c, ct)
+	}
+}
+
+func TestDeleteNonEmptyFolder(t *testing.T) {
+	srv, _, _ := rig(t)
+	do(t, "MKCOL", srv.URL+"/a/", nil, "")
+	do(t, "MKCOL", srv.URL+"/a/b/", nil, "")
+	do(t, "MOVE", srv.URL+"/movie.mkv", map[string]string{"Destination": srv.URL + "/a/b/movie.mkv"}, "")
+	if c := do(t, "DELETE", srv.URL+"/a/", nil, "").StatusCode; c != http.StatusNoContent {
+		t.Fatalf("DELETE of a folder with things in it: status %d, want 204", c)
+	}
+	for _, p := range []string{"/a/", "/a/b/movie.mkv"} {
+		if c := do(t, "GET", srv.URL+p, nil, "").StatusCode; c != http.StatusNotFound {
+			t.Errorf("GET %s after delete: %d, want 404", p, c)
+		}
 	}
 }

@@ -74,7 +74,7 @@ Available Commands:
   mount       Mount the stored files (-o allow_other,uid=N,gid=N,ro)
   mv          Rename or move a file or directory; database only
   ncdu        Browse what takes space, like ncdu (reads the database only)
-  rm          Delete a file (or empty directory); its Telegram messages are removed in the background
+  rm          Delete a file or an empty directory (-r: a directory with everything in it); Telegram messages are removed in the background
   serve       Serve the stored files over WebDAV (read, rename, move, new folders, delete; no upload) (serve_host/serve_port in the config; for OpenList etc.)
   stats       Show a running mount's cache hits and misses, hedged reads and per-bot speed
   umount      Unmount a folder mounted by `tgfuse mount`
@@ -99,7 +99,7 @@ tgfuse serve                                  # WebDAV: read, rename, move, mkdi
 tgfuse ncdu     [remote path]                 # browse what takes space (arrows, enter, s = sort, q = quit); plain list when piped
 tgfuse mkdir    <remote path>                 # creates missing parents too
 tgfuse mv       <old> <new>                   # rename or move a file or directory
-tgfuse rm       <remote path>                 # file or empty directory; Telegram messages are removed in the background
+tgfuse rm       [-r] [-y] <remote path>       # file or empty directory; -r deletes a whole directory (asks first, -y skips the question); Telegram messages are removed in the background
 tgfuse stats                                  # live view (Ctrl-C to quit): cache hits/misses, hedged reads, per-bot speed
 tgfuse info                                   # total file count and size stored
 tgfuse completion bash|zsh|fish|powershell    # shell autocompletion script
@@ -138,7 +138,7 @@ rm /mnt/tg/old.mkv
 
 ## Serving over WebDAV
 
-`tgfuse serve` lets a program that cannot use the FUSE mount (OpenList, a media server) read the library over WebDAV. It reads (`GET`, `HEAD`, `OPTIONS`, `PROPFIND`), renames or moves files and folders (`MOVE`, database only, never replaces an existing name), makes folders (`MKCOL`) and deletes one file or one empty folder (`DELETE`, like `tgfuse rm`: it leaves the listing at once and the Telegram messages are removed in the background, so it cannot be undone). Upload (`PUT`) is not supported. It lists from the database, and reads files through read-ahead and a RAM-only cache (256 MiB; it never uses `cache_dir`, so nothing is kept after it stops). Only one of `serve` and `mount` can run at a time.
+`tgfuse serve` lets a program that cannot use the FUSE mount (OpenList, a media server) read the library over WebDAV. It reads (`GET`, `HEAD`, `OPTIONS`, `PROPFIND`), renames or moves files and folders (`MOVE`, database only, never replaces an existing name), makes folders (`MKCOL`) and deletes a file or a folder with everything inside it (`DELETE`, like `tgfuse rm -r` but without asking: it leaves the listing at once and the Telegram messages are removed in the background, so it cannot be undone). Upload (`PUT`) is not supported. It lists from the database, and reads files through read-ahead and a RAM-only cache (256 MiB; it never uses `cache_dir`, so nothing is kept after it stops). Only one of `serve` and `mount` can run at a time.
 
 - Opening a folder address in a browser (for example `http://127.0.0.1:8384/`) shows a plain listing of its files and sub-folders; a file address downloads the file. Same login and access rules as everything else.
 - By default it listens on `127.0.0.1:8384`: this machine only, and requests must name a loopback host.

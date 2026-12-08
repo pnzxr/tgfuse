@@ -292,6 +292,44 @@ func (d *DB) delete(ctx context.Context, id int64, tombstone bool) ([]Segment, e
 	return segs, nil
 }
 
+// subtree selects id and every inode under it.
+const subtree = `WITH RECURSIVE sub(id) AS (
+	SELECT ?1 UNION ALL SELECT i.id FROM inodes i JOIN sub ON i.parent_id = sub.id) `
+
+// TreeInfo counts the files under id (id itself if it is a file), hidden
+// unfinished uploads included, and their total size.
+func (d *DB) TreeInfo(ctx context.Context, id int64) (files int, bytes int64, err error) {
+	err = d.rd.QueryRowContext(ctx, subtree+"SELECT COUNT(*), COALESCE(SUM(size), 0) FROM files WHERE inode_id IN (SELECT id FROM sub)", id).Scan(&files, &bytes)
+	return files, bytes, err
+}
+
+// RemoveTree is Remove for a directory that is not empty: in one transaction it
+// queues every committed segment under id as a tombstone and deletes id with
+// everything below it. It returns how many tombstones it queued.
+func (d *DB) RemoveTree(ctx context.Context, id int64) (int, error) {
+	if id == RootID {
+		return 0, fmt.Errorf("%w: cannot delete the root", ErrInvalid)
+	}
+	var n int
+	err := d.write(ctx, func(tx *sql.Tx) error {
+		if _, err := txInode(ctx, tx, id); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, subtree+`INSERT INTO tombstones(channel_id, message_id, deleted_ns)
+			SELECT channel_id, message_id, ?2 FROM segments
+			WHERE state = 'committed' AND inode_id IN (SELECT id FROM sub)`, id, nowNS())
+		if err != nil {
+			return err
+		}
+		queued, _ := res.RowsAffected()
+		n = int(queued)
+		// files and segments go with their inodes via ON DELETE CASCADE.
+		_, err = tx.ExecContext(ctx, subtree+"DELETE FROM inodes WHERE id IN (SELECT id FROM sub)", id)
+		return err
+	})
+	return n, err
+}
+
 // UsedBytes is the total size of all ready files, for statfs.
 func (d *DB) UsedBytes(ctx context.Context) (int64, error) {
 	var n int64
