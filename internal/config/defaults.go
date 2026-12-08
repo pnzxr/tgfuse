@@ -115,6 +115,11 @@ const (
 	DefaultServeHost = "127.0.0.1"
 	DefaultServePort = 8384
 
+	// DefaultUploadFiles is how many files of a folder upload run at once
+	// (`tgfuse upload -j`); MaxUploadFiles is the most it accepts.
+	DefaultUploadFiles = 4
+	MaxUploadFiles     = 32
+
 	// DefaultServeMaxConns caps open connections to `tgfuse serve`, so a flood
 	// of them cannot use up memory or file descriptors.
 	DefaultServeMaxConns = 128
